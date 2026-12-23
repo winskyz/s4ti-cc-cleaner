@@ -164,7 +164,7 @@ function Invoke-ScriptFile {
     [void]$sb.AppendLine('$OutputEncoding = New-Object System.Text.UTF8Encoding($false)')
     $scriptAndArgs = @($ScriptPath) + @($Arguments)
     $quoted = @($scriptAndArgs | ForEach-Object { $s = [string]$_; if ($s -match '^--?[A-Za-z][A-Za-z0-9-]*$') { $s } else { "'" + $s.Replace("'", "''") + "'" } }) -join ' '
-    [void]$sb.AppendLine("try { & $quoted; ``$code = if (``$null -ne ``$LASTEXITCODE) { [int]``$LASTEXITCODE } else { 0 } } catch { [Console]::Error.WriteLine(``$_.Exception.ToString()); ``$code = 1 }")
+    [void]$sb.AppendLine("try { & $quoted; `$code = if (`$null -ne `$LASTEXITCODE) { [int]`$LASTEXITCODE } else { 0 } } catch { [Console]::Error.WriteLine(`$_.Exception.ToString()); `$code = 1 }")
     [void]$sb.AppendLine('exit $code')
     $encCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($sb.ToString()))
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -911,7 +911,7 @@ function Invoke-ScenarioSandboxReal {
         # Real bin untouched: zero new $I entries.
         $realBinAfter = Get-RealBinSnapshot
         $newI = @($realBinAfter | Where-Object { -not $realBinBefore.Contains($_) })
-        if ($newI.Count -ne 0) { throw "real recycle bin gained $($newI.Count) new ``$I entries" }
+        if ($newI.Count -ne 0) { throw "real recycle bin gained $($newI.Count) new `$I entries" }
 
         # Real library untouched.
         $realModsAfter = Get-DirSnapshot $ModsRoot
