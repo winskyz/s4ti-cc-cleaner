@@ -13,33 +13,68 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - name: Download package and verify SHA-256
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          curl.exe -fSL --retry 3 -m 300 -A "Mozilla/5.0" -o s4ti-cc-cleaner-1.1.0.zip "https://aka.doubaocdn.com/s/GfBDvzx7b8"
-          $actual = (Get-FileHash s4ti-cc-cleaner-1.1.0.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          $expected = '3ad290a7362e7006672c34adb936f88881814ccd23350bf9de256604d14da872'
-          if ($actual -ne $expected) { throw "SHA256 mismatch: $actual" }
-          Write-Host "Downloaded bytes: $((Get-Item s4ti-cc-cleaner-1.1.0.zip).Length) sha256=$actual"
+      - name: Checkout release notes
+        uses: actions/checkout@v4
 
-      - name: Verify doctor on extracted package
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          Expand-Archive -LiteralPath s4ti-cc-cleaner-1.1.0.zip -DestinationPath .\verify -Force
-          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\verify\s4ti-cc-cleaner\scripts\s4ti-backend.ps1 doctor --json --out .\doctor.json
-          if ($LASTEXITCODE -ne 0) { throw "doctor exit code $LASTEXITCODE" }
-          $d = Get-Content .\doctor.json -Raw -Encoding UTF8 | ConvertFrom-Json
-          if (-not $d.ok -or [int]$d.runtime_hash_verified -ne 64) { throw "doctor validation failed" }
-          Write-Host "doctor ok: runtime_hash_verified=$($d.runtime_hash_verified)"
-
-      - name: Create release v1.1.0 and upload zip asset
+      - name: Run release pipeline with full logging
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
-          gh release create v1.1.0 "./s4ti-cc-cleaner-1.1.0.zip" --repo "${{ github.repository }}" --target main --title "s4ti-cc-cleaner v1.1.0" --notes-file release-notes.md
-          if ($LASTEXITCODE -ne 0) { throw "gh release create failed with $LASTEXITCODE" }
-          gh release view v1.1.0 --repo "${{ github.repository }}"
+          $lines = New-Object System.Collections.Generic.List[string]
+          $ok = $false
+          $stage = 'start'
+          try {
+              $stage = 'download'
+              $lines.Add('start download ' + (Get-Date).ToString('o'))
+              $url = 'https://aka.doubaocdn.com/s/GfBDvzx7b8'
+              try {
+                  Invoke-WebRequest -Uri $url -OutFile s4ti-cc-cleaner-1.1.0.zip -UseBasicParsing -TimeoutSec 240 -Headers @{ 'User-Agent' = 'Mozilla/5.0' }
+                  $lines.Add('Invoke-WebRequest succeeded')
+              } catch {
+                  $lines.Add('IWR failed: ' + $_.Exception.Message + ' -> trying curl.exe')
+                  & curl.exe -fSL --retry 2 -m 240 -A "Mozilla/5.0" -o s4ti-cc-cleaner-1.1.0.zip $url 2>&1 | ForEach-Object { $lines.Add([string]$_) }
+                  if ($LASTEXITCODE -ne 0) { throw "curl exit $LASTEXITCODE" }
+              }
+              $bytes = (Get-Item s4ti-cc-cleaner-1.1.0.zip).Length
+              $actual = (Get-FileHash s4ti-cc-cleaner-1.1.0.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+              $lines.Add("bytes=$bytes sha256=$actual")
+              if ($actual -ne '3ad290a7362e7006672c34adb936f88881814ccd23350bf9de256604d14da872') { throw "SHA256 mismatch: $actual" }
+
+              $stage = 'doctor'
+              Expand-Archive -LiteralPath s4ti-cc-cleaner-1.1.0.zip -DestinationPath .\verify -Force
+              $docOut = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\verify\s4ti-cc-cleaner\scripts\s4ti-backend.ps1 doctor --json --out .\doctor.json 2>&1 | Out-String
+              $lines.Add("doctor exit=$LASTEXITCODE output=$docOut")
+              if ($LASTEXITCODE -ne 0) { throw "doctor exit $LASTEXITCODE" }
+              $d = Get-Content .\doctor.json -Raw -Encoding UTF8 | ConvertFrom-Json
+              if (-not $d.ok -or [int]$d.runtime_hash_verified -ne 64) { throw "doctor validation failed: $docOut" }
+
+              $stage = 'gh-release'
+              $relOut = & gh release create v1.1.0 "./s4ti-cc-cleaner-1.1.0.zip" --repo "${{ github.repository }}" --target main --title "s4ti-cc-cleaner v1.1.0" --notes-file release-notes.md 2>&1 | Out-String
+              $lines.Add("gh release create exit=$LASTEXITCODE output=$relOut")
+              if ($LASTEXITCODE -ne 0) { throw "gh release create failed: $relOut" }
+              $view = & gh release view v1.1.0 --repo "${{ github.repository }}" --json tagName,url,assets 2>&1 | Out-String
+              $lines.Add("gh release view: $view")
+              $ok = $true
+          } catch {
+              $lines.Add("ERROR at stage=${stage}: " + $_.Exception.Message)
+              $lines.Add($_.ScriptStackTrace)
+          } finally {
+              $statusObj = [ordered]@{ ok = $ok; stage = $stage; time = (Get-Date).ToUniversalTime().ToString('o'); log = $lines }
+              $json = $statusObj | ConvertTo-Json -Depth 5
+              $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
+              $repo = "${{ github.repository }}"
+              $mainSha = (& gh api "repos/$repo/git/ref/heads/main" --jq .object.sha 2>$null).Trim()
+              if ($mainSha) {
+                  & gh api "repos/$repo/git/refs/heads/release-log" 2>$null | Out-Null
+                  if ($LASTEXITCODE -ne 0) {
+                      & gh api -X POST "repos/$repo/git/refs" -f ref="refs/heads/release-log" -f sha="$mainSha" 2>&1 | Out-Null
+                  }
+                  $existingSha = (& gh api "repos/$repo/contents/release-status.json?ref=release-log" --jq .sha 2>$null)
+                  $args = @("api", "-X", "PUT", "repos/$repo/contents/release-status.json", "-f", "message=Release workflow status report", "-f", "content=$b64", "-f", "branch=release-log")
+                  if ($existingSha) { $args += @("-f", "sha=$existingSha") }
+                  & gh @args 2>&1 | Out-String | Write-Host
+              }
+              if (-not $ok) { exit 1 }
+          }
