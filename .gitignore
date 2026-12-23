@@ -1,0 +1,13 @@
+# Proprietary / large backend runtime and reverse-engineering references (place locally)
+backend/
+
+# Generated full-package checksum manifest (run tools/update-manifest.ps1 after placing backend/)
+manifest.json
+
+# Local run outputs and caches
+s4ti-runs/
+run-*/
+__pycache__/
+*.pyc
+*.zip
+.DS_Store
