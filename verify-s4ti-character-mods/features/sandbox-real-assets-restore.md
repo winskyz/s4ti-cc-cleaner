@@ -6,7 +6,7 @@ The harness builds a sandbox Mods/Tray library seeded from the real game library
 
 - `fixture-copy-from-real-library` dynamically selects an opened character whose exclusive set is non-empty and whose total exclusive size is moderate (<300 MB), copies its Tray files and exclusive packages into the sandbox, and copies a second untouched character's files as the remaining-character control.
 - `sandbox-list-tray` opens the sandbox fixture and confirms both the target and the control character are listed before any mutation.
-- `end-to-end-recycle` runs ownership → plan → recycle against the sandbox with `-SandboxRecycleBin`; the journal completes with every record `verified=true`.
+- `end-to-end-recycle` runs ownership → plan → recycler against the sandbox with `-SandboxRecycleBin`; the journal completes with every record `verified=true`.
 - `shared-package-retained` confirms copied shared `.package` files stay in the sandbox Mods root with unchanged SHA-256 after recycling.
 - `real-bin-untouched` snapshots the real Recycle Bin `$I*` filename set before and after; sandbox recycling adds zero new real-bin entries.
 - `restore-zero-diff` restores every recycled file through `restore_recycled.ps1` and compares the restored sandbox manifest to the initial manifest with 0 differences in count, paths, size, and SHA-256.
