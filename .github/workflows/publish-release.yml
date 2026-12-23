@@ -1,0 +1,45 @@
+name: publish-release-v1-1-0
+on:
+  push:
+    branches:
+      - release-build-v1.1.0
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download package and verify SHA-256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          curl.exe -fSL --retry 3 -m 300 -A "Mozilla/5.0" -o s4ti-cc-cleaner-1.1.0.zip "https://aka.doubaocdn.com/s/GfBDvzx7b8"
+          $actual = (Get-FileHash s4ti-cc-cleaner-1.1.0.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $expected = '3ad290a7362e7006672c34adb936f88881814ccd23350bf9de256604d14da872'
+          if ($actual -ne $expected) { throw "SHA256 mismatch: $actual" }
+          Write-Host "Downloaded bytes: $((Get-Item s4ti-cc-cleaner-1.1.0.zip).Length) sha256=$actual"
+
+      - name: Verify doctor on extracted package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive -LiteralPath s4ti-cc-cleaner-1.1.0.zip -DestinationPath .\verify -Force
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\verify\s4ti-cc-cleaner\scripts\s4ti-backend.ps1 doctor --json --out .\doctor.json
+          if ($LASTEXITCODE -ne 0) { throw "doctor exit code $LASTEXITCODE" }
+          $d = Get-Content .\doctor.json -Raw -Encoding UTF8 | ConvertFrom-Json
+          if (-not $d.ok -or [int]$d.runtime_hash_verified -ne 64) { throw "doctor validation failed" }
+          Write-Host "doctor ok: runtime_hash_verified=$($d.runtime_hash_verified)"
+
+      - name: Create release v1.1.0 and upload zip asset
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release create v1.1.0 "./s4ti-cc-cleaner-1.1.0.zip" --repo "${{ github.repository }}" --target main --title "s4ti-cc-cleaner v1.1.0" --notes-file release-notes.md
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed with $LASTEXITCODE" }
+          gh release view v1.1.0 --repo "${{ github.repository }}"
