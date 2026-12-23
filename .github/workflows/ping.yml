@@ -1,0 +1,35 @@
+name: ping-actions-test
+on:
+  push:
+    branches:
+      - ping-actions-test
+
+permissions:
+  contents: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report runner alive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -x
+          repo="${{ github.repository }}"
+          echo "hello from github actions $(date -u)" > ping.txt
+          b64=$(base64 -w 0 ping.txt)
+          if sha=$(gh api "repos/$repo/contents/ping.txt?ref=ping-log" --jq .sha 2>/dev/null); then
+            has_sha=1
+          else
+            has_sha=0
+            mainsha=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)
+            gh api -X POST "repos/$repo/git/refs" -f ref="refs/heads/ping-log" -f sha="$mainsha"
+          fi
+          if [ "$has_sha" = "1" ]; then
+            gh api -X PUT "repos/$repo/contents/ping.txt" -f message="Ping OK" -f content="$b64" -f branch="ping-log" -f sha="$sha"
+          else
+            gh api -X PUT "repos/$repo/contents/ping.txt" -f message="Ping OK" -f content="$b64" -f branch="ping-log"
+          fi
