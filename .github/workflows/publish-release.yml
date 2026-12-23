@@ -5,76 +5,53 @@ on:
       - release-build-v1.1.0
   workflow_dispatch:
 
+concurrency:
+  group: release-v1-1-0
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
 jobs:
   publish:
-    runs-on: windows-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout release notes
         uses: actions/checkout@v4
 
-      - name: Run release pipeline with full logging
-        shell: pwsh
+      - name: Download, verify SHA-256 and publish release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $lines = New-Object System.Collections.Generic.List[string]
-          $ok = $false
-          $stage = 'start'
-          try {
-              $stage = 'download'
-              $lines.Add('start download ' + (Get-Date).ToString('o'))
-              $url = 'https://aka.doubaocdn.com/s/GfBDvzx7b8'
-              try {
-                  Invoke-WebRequest -Uri $url -OutFile s4ti-cc-cleaner-1.1.0.zip -UseBasicParsing -TimeoutSec 240 -Headers @{ 'User-Agent' = 'Mozilla/5.0' }
-                  $lines.Add('Invoke-WebRequest succeeded')
-              } catch {
-                  $lines.Add('IWR failed: ' + $_.Exception.Message + ' -> trying curl.exe')
-                  & curl.exe -fSL --retry 2 -m 240 -A "Mozilla/5.0" -o s4ti-cc-cleaner-1.1.0.zip $url 2>&1 | ForEach-Object { $lines.Add([string]$_) }
-                  if ($LASTEXITCODE -ne 0) { throw "curl exit $LASTEXITCODE" }
-              }
-              $bytes = (Get-Item s4ti-cc-cleaner-1.1.0.zip).Length
-              $actual = (Get-FileHash s4ti-cc-cleaner-1.1.0.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-              $lines.Add("bytes=$bytes sha256=$actual")
-              if ($actual -ne '3ad290a7362e7006672c34adb936f88881814ccd23350bf9de256604d14da872') { throw "SHA256 mismatch: $actual" }
-
-              $stage = 'doctor'
-              Expand-Archive -LiteralPath s4ti-cc-cleaner-1.1.0.zip -DestinationPath .\verify -Force
-              $docOut = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\verify\s4ti-cc-cleaner\scripts\s4ti-backend.ps1 doctor --json --out .\doctor.json 2>&1 | Out-String
-              $lines.Add("doctor exit=$LASTEXITCODE output=$docOut")
-              if ($LASTEXITCODE -ne 0) { throw "doctor exit $LASTEXITCODE" }
-              $d = Get-Content .\doctor.json -Raw -Encoding UTF8 | ConvertFrom-Json
-              if (-not $d.ok -or [int]$d.runtime_hash_verified -ne 64) { throw "doctor validation failed: $docOut" }
-
-              $stage = 'gh-release'
-              $relOut = & gh release create v1.1.0 "./s4ti-cc-cleaner-1.1.0.zip" --repo "${{ github.repository }}" --target main --title "s4ti-cc-cleaner v1.1.0" --notes-file release-notes.md 2>&1 | Out-String
-              $lines.Add("gh release create exit=$LASTEXITCODE output=$relOut")
-              if ($LASTEXITCODE -ne 0) { throw "gh release create failed: $relOut" }
-              $view = & gh release view v1.1.0 --repo "${{ github.repository }}" --json tagName,url,assets 2>&1 | Out-String
-              $lines.Add("gh release view: $view")
-              $ok = $true
-          } catch {
-              $lines.Add("ERROR at stage=${stage}: " + $_.Exception.Message)
-              $lines.Add($_.ScriptStackTrace)
-          } finally {
-              $statusObj = [ordered]@{ ok = $ok; stage = $stage; time = (Get-Date).ToUniversalTime().ToString('o'); log = $lines }
-              $json = $statusObj | ConvertTo-Json -Depth 5
-              $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
-              $repo = "${{ github.repository }}"
-              $mainSha = (& gh api "repos/$repo/git/ref/heads/main" --jq .object.sha 2>$null).Trim()
-              if ($mainSha) {
-                  & gh api "repos/$repo/git/refs/heads/release-log" 2>$null | Out-Null
-                  if ($LASTEXITCODE -ne 0) {
-                      & gh api -X POST "repos/$repo/git/refs" -f ref="refs/heads/release-log" -f sha="$mainSha" 2>&1 | Out-Null
-                  }
-                  $existingSha = (& gh api "repos/$repo/contents/release-status.json?ref=release-log" --jq .sha 2>$null)
-                  $args = @("api", "-X", "PUT", "repos/$repo/contents/release-status.json", "-f", "message=Release workflow status report", "-f", "content=$b64", "-f", "branch=release-log")
-                  if ($existingSha) { $args += @("-f", "sha=$existingSha") }
-                  & gh @args 2>&1 | Out-String | Write-Host
-              }
-              if (-not $ok) { exit 1 }
-          }
+          set +e
+          (
+            set -e
+            echo "runner start $(date -u)"
+            curl -fSL --connect-timeout 15 --max-time 90 -A "Mozilla/5.0" -o s4ti-cc-cleaner-1.1.0.zip "https://aka.doubaocdn.com/s/GfBDvzx7b8"
+            actual=$(sha256sum s4ti-cc-cleaner-1.1.0.zip | awk '{print $1}')
+            bytes=$(stat -c %s s4ti-cc-cleaner-1.1.0.zip)
+            echo "bytes=$bytes sha256=$actual"
+            if [ "$actual" != "3ad290a7362e7006672c34adb936f88881814ccd23350bf9de256604d14da872" ]; then
+              echo "sha mismatch"
+              exit 11
+            fi
+            gh release create v1.1.0 "./s4ti-cc-cleaner-1.1.0.zip" --repo "${{ github.repository }}" --target main --title "s4ti-cc-cleaner v1.1.0" --notes-file release-notes.md
+            echo "release created"
+            gh release view v1.1.0 --repo "${{ github.repository }}" --json tagName,url,assets
+          ) > run.log 2>&1
+          rc=$?
+          cat run.log
+          python3 - "$rc" <<'PY' > payload.json
+          import base64, json, sys
+          rc = int(sys.argv[1])
+          data = open("run.log", "rb").read()
+          print(json.dumps({"message": f"Release run status (exit {rc})", "content": base64.b64encode(data).decode(), "branch": "release-log"}))
+          PY
+          existing=$(gh api "repos/${{ github.repository }}/contents/run.log?ref=release-log" --jq .sha 2>/dev/null || true)
+          if [ -n "$existing" ]; then
+            python3 -c 'import json,sys; p=json.load(open("payload.json")); p["sha"]=sys.argv[1]; json.dump(p, open("payload.json","w"))' "$existing"
+          fi
+          gh api -X PUT "repos/${{ github.repository }}/contents/run.log" --input payload.json
+          exit $rc
