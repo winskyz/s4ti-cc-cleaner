@@ -1,0 +1,19 @@
+  % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current
+                                 Dload  Upload  Total   Spent   Left   Speed
+  0      0   0      0   0      0      0      0                              0100      2 100      2   0      0      2      0   00:01           00:01      0100      2 100      2   0      0      2      0   00:01           00:01      0
+  0      0   0      0   0      0      0      0                              0  0      0   0      0   0      0      0      0           00:01              0  5  9.48M   5 494.1k   0      0 165.8k      0   00:58   00:02   00:56 235.6k 89  9.48M  89  8.52M   0      0  2.13M      0   00:04   00:03   00:01  2.74M100  9.48M 100  9.48M   0      0  2.32M      0   00:04   00:04          2.74M100  9.48M 100  9.48M   0      0  2.32M      0   00:04   00:04          2.74M100  9.48M 100  9.48M   0      0  2.32M      0   00:04   00:04          2.74M
+3ad290a7362e7006672c34adb936f88881814ccd23350bf9de256604d14da872  s4ti-cc-cleaner-1.1.0.zip
+https://github.com/winskyz/s4ti-cc-cleaner/releases/tag/v1.1.0
+title:	s4ti-cc-cleaner v1.1.0
+tag:	v1.1.0
+draft:	false
+prerelease:	false
+immutable:	false
+author:	github-actions[bot]
+created:	2026-12-23T06:22:11Z
+published:	2026-12-23T06:38:19Z
+url:	https://github.com/winskyz/s4ti-cc-cleaner/releases/tag/v1.1.0
+asset:	s4ti-cc-cleaner-1.1.0.zip
+--
+s4ti-cc-cleaner v1.1.0 解压即用完整包（已含 64 个 S4TI 后端运行库文件与 manifest.json）。解压得到 s4ti-cc-cleaner/ 目录，放入任意支持 SKILL.md 的 Windows Agent 技能目录即可。大小：9,946,751 字节；SHA-256：3ad290a7362e7006672c34adb936f88881814ccd23350bf9de256604d14da872。本包已通过本机 doctor 64/64 运行时哈希校验。
+exit_code=0
