@@ -1,0 +1,18 @@
+{
+  "ok": false,
+  "stage": "download",
+  "time": "2026-12-23T06:38:11.4259490Z",
+  "log": [
+    "start download 2026-12-23T06:31:08.2647524+00:00",
+    "IWR failed: The request was canceled due to the configured HttpClient.Timeout of 240 seconds elapsing. -> trying curl.exe",
+    "  % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current",
+    "                                 Dload  Upload  Total   Spent   Left   Speed",
+    "",
+    "  0      0   0      0   0      0      0      0                              0",
+    "100      2 100      2   0      0      1      0   00:02   00:01   00:01      0",
+    "100      2 100      2   0      0      1      0   00:02   00:01   00:01      0",
+    "curl: (35) Recv failure: Connection was reset",
+    "ERROR at stage=download: curl exit 35",
+    "at <ScriptBlock>, D:\\a\\_temp\\d1d78758-4581-4ae0-974d-fd576f20e987.ps1: line 16\r\nat <ScriptBlock>, <No file>: line 1"
+  ]
+}
