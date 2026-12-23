@@ -1,38 +1,54 @@
 [CmdletBinding()]
 param(
     [string]$SkillDir = (Split-Path -Parent $PSScriptRoot),
-    [string]$Version = '1.1.0'
+    [string]$Version = '1.1.0',
+    [string]$BackendVersion = 'S4TI_250831 / 1.25.8.1'
 )
+
+# Regenerate manifest.json after placing the proprietary backend/ runtime locally.
+# `doctor` verifies backend/runtime.sha256 directly and does not require manifest.json.
 $ErrorActionPreference = 'Stop'
-function Get-Sha256Hex([string]$Path) {
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
-    try { return ([BitConverter]::ToString($sha.ComputeHash($fs))).Replace('-', '').ToLowerInvariant() }
-    finally { $fs.Dispose(); $sha.Dispose() }
+$root = (Resolve-Path -LiteralPath $SkillDir).ProviderPath
+
+$rtRoot = Join-Path $root 'backend\runtime\S4TI_250831'
+if (-not (Test-Path -LiteralPath $rtRoot)) {
+    throw "Backend runtime not found at $rtRoot. Place backend/runtime/S4TI_250831 and backend/runtime.sha256 first."
 }
-$manifestPath = Join-Path $SkillDir 'manifest.json'
-$baseObj = $null
-if (Test-Path -LiteralPath $manifestPath) {
-    $baseObj = [IO.File]::ReadAllText($manifestPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
+$rt = Get-ChildItem -LiteralPath $rtRoot -Recurse -File | Sort-Object FullName | ForEach-Object {
+    @{ path = ('backend/runtime/S4TI_250831/' + ($_.FullName.Substring($rtRoot.Length).TrimStart('\') -replace '\\', '/')) }
 }
-$rootFull = (Resolve-Path -LiteralPath $SkillDir).Path.TrimEnd('\')
-$diskFiles = @(Get-ChildItem -LiteralPath $rootFull -Recurse -File -Force | Where-Object { $_.FullName -ne $manifestPath -and $_.FullName -notlike '*\.git\*' })
-$entries = @()
-foreach ($f in ($diskFiles | Sort-Object FullName)) {
-    $rel = $f.FullName.Substring($rootFull.Length + 1).Replace('\', '/')
-    $entries += [ordered]@{ rel = $rel; bytes = [int64]$f.Length; sha256 = (Get-Sha256Hex $f.FullName) }
+$rv = @()
+$revRoot = Join-Path $root 'backend\reverse'
+if (Test-Path -LiteralPath $revRoot) {
+    $rv = @(Get-ChildItem -LiteralPath $revRoot -Recurse -File | Sort-Object FullName | ForEach-Object {
+        @{ path = ('backend/reverse/' + ($_.FullName.Substring($revRoot.Length).TrimStart('\') -replace '\\', '/')) }
+    })
 }
-$outObj = [ordered]@{
-    name = if ($baseObj) { $baseObj.name } else { 's4ti-cc-cleaner' }
+$skip = @('manifest.json', '.gitignore')
+$files = Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object {
+    $_.FullName -notlike (Join-Path $root 'backend') + '*' -and
+    $_.FullName -notlike (Join-Path $root '.git') + '*' -and
+    ($skip -notcontains $_.Name)
+} | Sort-Object FullName | ForEach-Object {
+    $rel = $_.FullName.Substring($root.Length).TrimStart('\') -replace '\\', '/'
+    $h = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $fs = [IO.File]::OpenRead($_.FullName)
+        try { $hex = ([BitConverter]::ToString($h.ComputeHash($fs)) -replace '-', '').ToLowerInvariant() } finally { $fs.Dispose() }
+    } finally { $h.Dispose() }
+    @{ path = $rel; sha256 = $hex; size = [long]$_.Length }
+}
+$manifest = [ordered]@{
+    name = 's4ti-cc-cleaner'
     version = $Version
-    backend = if ($baseObj) { $baseObj.backend } else { 'S4TI_250831 / 1.25.8.1' }
-    platform = if ($baseObj) { $baseObj.platform } else { 'Windows 10/11 x64; Windows PowerShell 5.1; .NET Framework 4.x' }
+    backend = $BackendVersion
+    platform = 'win-x64'
     schema = 's4ti-backend-result/1'
     runtime_manifest = 'backend/runtime.sha256'
-    runtime_files = 64
-    files = $entries
+    runtime_files = @($rt)
+    reverse_files = $rv
+    files = @($files)
 }
-$json = $outObj | ConvertTo-Json -Depth 20
-$utf8NoBom = New-Object Text.UTF8Encoding($false)
-[IO.File]::WriteAllText($manifestPath, $json + "`n", $utf8NoBom)
-Write-Output ("MANIFEST_UPDATED name={0} version={1} entries={2} path={3}" -f $outObj.name, $Version, $entries.Count, $manifestPath)
+$out = Join-Path $root 'manifest.json'
+[IO.File]::WriteAllText($out, ($manifest | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "Wrote $out (runtime_files=$(@($rt).Count), reverse_files=$(@($rv).Count), files=$(@($files).Count))"
