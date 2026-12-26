@@ -2,7 +2,7 @@
 
 面向 Windows AI Agent 的《模拟人生 4》（The Sims 4）Tray 角色与独占 MOD/CC 清理技能（Agent Skill，遵循 `SKILL.md` 技能规范）。只删目标角色**独占**的 `.package` MOD 及其 Tray 伴随文件，**保留共享 MOD 与依赖；全程进入 Windows 回收站（可还原），绝不永久删除**。
 
-原版为 `s4ti-character-mods`。`s4ti-cc-cleaner` v1.1.0 重构成了快速索引引擎与合并计划流程，并通过真实环境（含真实角色端到端删除与还原）验证。技能本身不绑定任何特定 Agent 宿主。
+
 
 ## 核心特性
 
